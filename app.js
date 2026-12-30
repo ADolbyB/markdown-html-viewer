@@ -1,4 +1,4 @@
-/* Markdown Viewer — client-side app (no build step, no dependencies). */
+/* Markdown & HTML Viewer — client-side app (no build step, no dependencies). */
 (() => {
   "use strict";
 
@@ -47,7 +47,7 @@
     try {
       res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
     } catch (err) {
-      throw new ApiError(0, "Could not reach the Markdown Viewer server.");
+      throw new ApiError(0, "Could not reach the Markdown & HTML Viewer server.");
     }
     let text = "";
     try {
@@ -116,7 +116,7 @@
     try {
       res = await fetch(url, { cache: "no-store" });
     } catch (err) {
-      throw new ApiError(0, "Could not reach the Markdown Viewer server.");
+      throw new ApiError(0, "Could not reach the Markdown & HTML Viewer server.");
     }
     let text = "";
     try {
@@ -217,7 +217,7 @@
       els.filePath.setAttribute("aria-label", "Current file: " + f.path);
       els.btnRaw.disabled = false;
       els.btnCopy.disabled = false;
-      document.title = f.name + " — Markdown Viewer";
+      document.title = f.name + " — Markdown & HTML Viewer";
     } else {
       els.curDir.textContent = "";
       els.curName.textContent = "No file open";
@@ -225,7 +225,7 @@
       els.filePath.setAttribute("aria-label", "No file open. Current folder: " + (state.dir || HOME));
       els.btnRaw.disabled = true;
       els.btnCopy.disabled = true;
-      document.title = "Markdown Viewer";
+      document.title = "Markdown & HTML Viewer";
     }
     els.btnRaw.setAttribute("aria-pressed", String(state.rawMode));
     els.btnRaw.setAttribute("aria-label", rawLabel());
@@ -456,7 +456,7 @@
     const badge = el("div", "welcome-badge", "MD");
     badge.setAttribute("aria-hidden", "true");
 
-    const h1 = el("h1", "welcome-title", "Markdown Viewer");
+    const h1 = el("h1", "welcome-title", "Markdown & HTML Viewer");
     h1.id = "mv-welcome-title";
 
     const lead = el(
@@ -530,13 +530,13 @@
     if (status === 415) {
       return {
         title: "Can't preview this file",
-        desc: "Markdown Viewer can display Markdown (.md, .markdown, .mdown) and HTML (.html, .htm) files.",
+        desc: "Markdown & HTML Viewer can display Markdown (.md, .markdown, .mdown) and HTML (.html, .htm) files.",
       };
     }
     if (status === 403) {
       return {
         title: "Access denied",
-        desc: "Markdown Viewer can only read files inside /home/clawbox.",
+        desc: "Markdown & HTML Viewer can only read files inside /home/clawbox.",
       };
     }
     if (status === 413) {
@@ -545,7 +545,7 @@
     if (status === 0) {
       return {
         title: "Can't reach the server",
-        desc: "Make sure Markdown Viewer is still running, then try again.",
+        desc: "Make sure Markdown & HTML Viewer is still running, then try again.",
       };
     }
     return { title: "Couldn't open this file", desc: (err && err.message) || "Something went wrong." };

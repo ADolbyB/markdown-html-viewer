@@ -1,4 +1,4 @@
-// Markdown Viewer — ClawBox server app
+// Markdown & HTML Viewer — ClawBox server app
 // Bun built-ins only. Serves the static UI and a small JSON API for
 // browsing folders and rendering Markdown files inside /home/clawbox.
 
@@ -681,5 +681,5 @@ server.on("error", (err) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Markdown Viewer listening on http://${HOST}:${PORT} (home: ${HOME_REAL})`);
+  console.log(`Markdown & HTML Viewer listening on http://${HOST}:${PORT} (home: ${HOME_REAL})`);
 });

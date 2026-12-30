@@ -511,7 +511,7 @@ def render_markdown(source, home, base_dir):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Render Markdown for Markdown Viewer")
+    parser = argparse.ArgumentParser(description="Render Markdown for Markdown & HTML Viewer")
     parser.add_argument("--home", required=True, help="Allowed root folder (real path)")
     parser.add_argument("--dir", required=True, help="Folder of the Markdown file (real path)")
     args = parser.parse_args(argv)

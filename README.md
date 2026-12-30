@@ -1,8 +1,26 @@
-# Markdown Viewer
+# Markdown & HTML Viewer
 
 A ClawBox desktop app for browsing folders and reading Markdown files rendered GitHub-style, with a locked-down preview for local HTML pages — a graphical replacement for the `readme-preview` command-line script.
 
-![Markdown Viewer icon](favicon.png)
+<p align="center">
+  <img src="favicon.png" alt="Markdown &amp; HTML Viewer icon" width="128" height="128">
+</p>
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/markdown-view.png" alt="Markdown file rendered in the viewer" width="900">
+  <br>
+  <em>Markdown files rendered GitHub-style, with the folder browser on the left.</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/html-preview.png" alt="HTML file shown in the sandboxed preview" width="900">
+  <br>
+  <em>An HTML page in the sandboxed preview — scripts are disabled, relative assets load.</em>
+</p>
+
+**Version 1.1.0** · see [CHANGELOG.md](CHANGELOG.md)
 
 ## Features
 
@@ -48,15 +66,15 @@ This folder is a ClawBox server app. `clawbox.json` declares it:
 
 ```json
 {
-  "name": "Markdown Viewer",
-  "description": "Browse folders and read Markdown files rendered GitHub-style",
+  "name": "Markdown & HTML Viewer",
+  "description": "Browse folders and read Markdown and HTML files — GitHub-style Markdown plus a sandboxed HTML preview",
   "kind": "server",
   "port": 4242,
   "start": "bun run start"
 }
 ```
 
-When Markdown Viewer is registered in ClawBox, ClawBox lists it on the desktop, starts it with `bun run start`, and proxies it at `/apps/markdown-viewer/`. The server tolerates the proxy either stripping or keeping the `/apps/<folder>` prefix: it redirects `/apps/<folder>` (without trailing slash) to `/apps/<folder>/` and strips the prefix before routing.
+When Markdown & HTML Viewer is registered in ClawBox, ClawBox lists it on the desktop, starts it with `bun run start`, and proxies it at `/apps/markdown-viewer/`. The server tolerates the proxy either stripping or keeping the `/apps/<folder>` prefix: it redirects `/apps/<folder>` (without trailing slash) to `/apps/<folder>/` and strips the prefix before routing.
 
 ## API routes
 
@@ -146,6 +164,8 @@ markdown-viewer/
 ├── style.css      GitHub-style document CSS + app layout
 ├── app.js         Frontend: file browser, Markdown renderer + sandboxed HTML preview, routing, Raw mode, copy path, errors
 ├── favicon.png    MD glyph icon (also favicon.ico)
+├── docs/          demo.html (HTML preview sample) and screenshots/ used in this README
+├── CHANGELOG.md   Release notes
 ├── clawbox.json   ClawBox server app manifest
 ├── package.json   start script: bun server.js
 └── README.md      This file
@@ -189,7 +209,7 @@ The heading renders teal and the image loads, while the script never runs — th
 
 ## About this document
 
-This README is itself rendered by Markdown Viewer:
+This README is itself rendered by Markdown & HTML Viewer:
 
 - [x] Headings, lists and checkboxes
 - [x] Tables and fenced code

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HTML Preview Demo</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 32px; color: #1f2328; background: #f6f8fa; }
+    h1 { color: #0969da; margin-top: 0; }
+    .card { background: #fff; border: 1px solid #d1d9e0; border-radius: 10px; padding: 20px 24px; max-width: 640px; box-shadow: 0 1px 3px rgba(31,35,40,.08); }
+    .note { color: #8250df; font-weight: 600; }
+    code { background: #eff1f3; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>HTML Preview Demo</h1>
+    <p>This page is a local <code>.html</code> file shown in the viewer's sandboxed iframe.</p>
+    <p class="note">Its inline styles and relative images load from the file's own folder.</p>
+    <p><img src="../favicon.png" width="64" height="64" alt="Markdown &amp; HTML Viewer icon"></p>
+    <p id="script-result">Script did not run — scripts are disabled in HTML previews.</p>
+  </div>
+  <script>
+    document.getElementById("script-result").textContent = "SCRIPT RAN — sandbox is broken";
+  </script>
+</body>
+</html>
