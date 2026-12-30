@@ -182,9 +182,10 @@ markdown-html-viewer/
 ├── index.html     App shell (top bar, sidebar, content pane)
 ├── style.css      GitHub-style document CSS + app layout
 ├── app.js         Frontend: file browser, Markdown renderer + sandboxed HTML preview, routing, Raw mode, copy path, errors
-├── favicon.png    MD glyph icon (also favicon.ico)
+├── favicon.png    App icon, 128 px (also favicon.ico)
 ├── docs/          demo.html (HTML preview sample) and screenshots/ used in this README
 ├── CHANGELOG.md   Release notes
+├── LICENSE        MIT license
 ├── clawbox.json   ClawBox server app manifest
 ├── package.json   start script: bun server.js
 └── README.md      This file
@@ -223,6 +224,12 @@ To try the HTML preview, create a test page under `/home/clawbox` and open `http
 ```
 
 The heading renders teal and the image loads, while the script never runs — the toolbar hint reads **“HTML preview — scripts disabled”**.
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 ADolbyB
 
 ---
 
