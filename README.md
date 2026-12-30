@@ -46,7 +46,7 @@ Everything else inside `/home/clawbox` stays hidden from the browser; Markdown d
 ## Running
 
 ```bash
-cd ~/Projects/markdown-viewer && bun run start
+cd ~/Projects/markdown-html-viewer && bun run start
 ```
 
 The server listens on port `4242` (`PORT` and `HOST` environment variables can override this — e.g. `PORT=4297 bun server.js` for a test instance while ClawBox owns the live one). Open `http://127.0.0.1:4242/` — or let ClawBox start it from the desktop.
@@ -157,7 +157,7 @@ Streams the raw bytes of any file inside `/home/clawbox` — used for images and
 ## Project structure
 
 ```
-markdown-viewer/
+markdown-html-viewer/
 ├── server.js      Bun HTTP server: static UI + JSON API (/api/tree, /api/file, /api/asset, /api/raw) + path security + sandbox headers
 ├── render.py      Markdown → sanitized GitHub-style HTML (markdown-it-py, Pygments)
 ├── index.html     App shell (top bar, sidebar, content pane)
