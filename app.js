@@ -9,6 +9,8 @@
     '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M1.5 3.25C1.5 2.56 2.06 2 2.75 2h3.4c.33 0 .65.13.88.37L8.06 3.4h5.19c.69 0 1.25.56 1.25 1.25v8.1c0 .69-.56 1.25-1.25 1.25H2.75C2.06 14 1.5 13.44 1.5 12.75v-9.5Z"/></svg>';
   const ICON_MD =
     '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="1" y="2.5" width="14" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><text x="8" y="10.9" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="6.4" font-weight="700" fill="currentColor" stroke="none">MD</text></svg>';
+  const ICON_HTML =
+    '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="1" y="2.5" width="14" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 6 3.3 8l2.1 2M10.6 6l2.1 2-2.1 2M8.9 5.2 7.1 10.8" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const ICON_HOME =
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 1.6 14.5 7.3l-1 1.1-1-.9V13a.9.9 0 0 1-.9.9H9.4V9.6H6.6v4.3H4.4a.9.9 0 0 1-.9-.9V7.5l-1 .9-1-1.1L8 1.6Z"/></svg>';
   const ICON_WARN =
@@ -20,6 +22,8 @@
     tree: null,
     file: null,
     rawMode: false,
+    docHash: "",
+    frameNonce: 0,
     treeToken: 0,
     fileToken: 0,
     pendingLoads: 0,
@@ -79,6 +83,58 @@
   function dirname(p) {
     const i = p.lastIndexOf("/");
     return i <= 0 ? "/" : p.slice(0, i);
+  }
+
+  function baseName(p) {
+    const i = p.lastIndexOf("/");
+    return i < 0 ? p : p.slice(i + 1);
+  }
+
+  function isHtmlPath(p) {
+    return typeof p === "string" && /\.html?$/i.test(p);
+  }
+
+  function entryIsHtml(entry) {
+    return entry.type === "file" && (entry.kind === "html" || isHtmlPath(entry.name));
+  }
+
+  // URL for the raw-file route: api/raw/<path relative to HOME>, with each
+  // segment percent-encoded. Built relative to the current location so it
+  // works at / and under /apps/<folder>/ alike.
+  function rawUrl(absPath) {
+    if (typeof absPath !== "string" || !absPath.startsWith(HOME + "/")) return "";
+    const segs = absPath
+      .slice(HOME.length + 1)
+      .split("/")
+      .filter(Boolean)
+      .map(encodeURIComponent);
+    return "api/raw/" + segs.join("/");
+  }
+
+  async function fetchText(url) {
+    let res;
+    try {
+      res = await fetch(url, { cache: "no-store" });
+    } catch (err) {
+      throw new ApiError(0, "Could not reach the Markdown Viewer server.");
+    }
+    let text = "";
+    try {
+      text = await res.text();
+    } catch (err) {
+      throw new ApiError(res.status, "Could not read the server response.");
+    }
+    if (!res.ok) {
+      let message = `Request failed (${res.status}).`;
+      try {
+        const data = JSON.parse(text);
+        if (data && typeof data.error === "string" && data.error) message = data.error;
+      } catch (err) {
+        /* error body was not JSON */
+      }
+      throw new ApiError(res.status, message);
+    }
+    return text;
   }
 
   function safeDirname(p) {
@@ -146,7 +202,9 @@
   // -------------------------------------------------------------------------
 
   function rawLabel() {
-    return state.rawMode ? "Show rendered Markdown" : "Show raw Markdown source";
+    const html = !!(state.file && state.file.kind === "html");
+    if (state.rawMode) return html ? "Show HTML preview" : "Show rendered Markdown";
+    return html ? "Show raw HTML source" : "Show raw Markdown source";
   }
 
   function updateTopbar() {
@@ -172,6 +230,10 @@
     els.btnRaw.setAttribute("aria-pressed", String(state.rawMode));
     els.btnRaw.setAttribute("aria-label", rawLabel());
     els.btnRaw.title = rawLabel();
+
+    if (els.hint) {
+      els.hint.hidden = !(f && f.kind === "html" && !state.rawMode);
+    }
 
     const parent = state.tree ? state.tree.parent : null;
     els.btnUp.disabled = !parent;
@@ -246,24 +308,27 @@
     list.textContent = "";
 
     if (!entries.length) {
-      const li = el("li", "list-empty", "No folders or Markdown files here.");
+      const li = el("li", "list-empty", "No folders, Markdown, or HTML files here.");
       list.append(li);
     } else {
       for (const entry of entries) {
         const li = document.createElement("li");
-        const a = el("a", "entry entry-" + entry.type);
+        const html = entryIsHtml(entry);
+        const a = el("a", "entry entry-" + entry.type + (html ? " entry-html" : ""));
         a.href = entry.type === "dir" ? "?dir=" + encodeURIComponent(entry.path) : "?file=" + encodeURIComponent(entry.path);
         a.dataset.path = entry.path;
         a.dataset.type = entry.type;
-        a.title = entry.path;
+        if (entry.type === "file") a.dataset.kind = html ? "html" : "markdown";
+        a.title = html ? entry.path + " (HTML page)" : entry.path;
 
         const icon = el("span", "entry-icon");
         icon.setAttribute("aria-hidden", "true");
-        icon.innerHTML = entry.type === "dir" ? ICON_FOLDER : ICON_MD;
+        icon.innerHTML = entry.type === "dir" ? ICON_FOLDER : html ? ICON_HTML : ICON_MD;
 
         const name = el("span", "entry-name");
         name.append(document.createTextNode(entry.name));
         if (entry.type === "dir") name.append(el("span", "sr-only", " (folder)"));
+        else if (html) name.append(el("span", "sr-only", " (HTML page)"));
 
         a.append(icon, name);
         li.append(a);
@@ -272,8 +337,14 @@
     }
 
     const dirs = entries.filter((e) => e.type === "dir").length;
-    const files = entries.length - dirs;
-    els.summary.textContent = `${dirs} folder${dirs === 1 ? "" : "s"} · ${files} Markdown file${files === 1 ? "" : "s"}`;
+    const htmlCount = entries.filter(entryIsHtml).length;
+    const mdCount = entries.length - dirs - htmlCount;
+    const parts = [
+      `${dirs} folder${dirs === 1 ? "" : "s"}`,
+      `${mdCount} Markdown file${mdCount === 1 ? "" : "s"}`,
+    ];
+    if (htmlCount > 0) parts.push(`${htmlCount} HTML page${htmlCount === 1 ? "" : "s"}`);
+    els.summary.textContent = parts.join(" · ");
     list.scrollTop = 0;
     updateSelection();
   }
@@ -296,7 +367,7 @@
 
   function findReadme(entries) {
     if (!Array.isArray(entries)) return null;
-    const files = entries.filter((e) => e.type === "file");
+    const files = entries.filter((e) => e.type === "file" && !entryIsHtml(e));
     return (
       files.find((e) => e.name === "README.md") ||
       files.find((e) => e.name.toLowerCase() === "readme.md") ||
@@ -374,6 +445,7 @@
     spin.setAttribute("aria-hidden", "true");
     box.append(spin, el("p", "placeholder-text", "Loading…"));
     els.content.textContent = "";
+    els.content.classList.remove("is-html");
     els.content.append(box);
   }
 
@@ -390,7 +462,7 @@
     const lead = el(
       "p",
       "welcome-lead",
-      "Pick a Markdown file from the sidebar to read it here, rendered with GitHub styling.",
+      "Pick a Markdown or HTML file from the sidebar to read it here — Markdown rendered with GitHub styling, HTML in a safe sandboxed preview.",
     );
 
     const folderLine = el("p", "welcome-folder");
@@ -399,20 +471,22 @@
 
     wrap.append(badge, h1, lead, folderLine);
 
-    const mdFiles = state.tree ? state.tree.entries.filter((e) => e.type === "file") : [];
-    if (mdFiles.length) {
-      wrap.append(el("h2", "welcome-sub", "Markdown files in this folder"));
+    const docFiles = state.tree ? state.tree.entries.filter((e) => e.type === "file") : [];
+    if (docFiles.length) {
+      wrap.append(el("h2", "welcome-sub", "Files in this folder"));
       const ul = el("ul", "welcome-files");
-      for (const entry of mdFiles) {
+      for (const entry of docFiles) {
+        const html = entryIsHtml(entry);
         const li = document.createElement("li");
-        const a = el("a", "welcome-file");
+        const a = el("a", "welcome-file" + (html ? " welcome-file-html" : ""));
         a.href = fileUrl(entry.path);
         a.dataset.mdPath = entry.path;
         a.title = entry.path;
         const ic = el("span", "welcome-file-icon");
         ic.setAttribute("aria-hidden", "true");
-        ic.innerHTML = ICON_MD;
+        ic.innerHTML = html ? ICON_HTML : ICON_MD;
         a.append(ic, el("span", "welcome-file-name", entry.name));
+        if (html) a.append(el("span", "welcome-file-tag", "HTML preview"));
         a.addEventListener("click", (ev) => {
           if (isModifiedClick(ev)) return;
           ev.preventDefault();
@@ -424,7 +498,7 @@
       wrap.append(ul);
     } else if (state.tree) {
       const message = state.tree.entries.length
-        ? "There are no Markdown files in this folder. Open a subfolder from the sidebar, or use the breadcrumb, the up button, or the Home button to look somewhere else."
+        ? "There are no Markdown or HTML files in this folder. Open a subfolder from the sidebar, or use the breadcrumb, the up button, or the Home button to look somewhere else."
         : "This folder is empty. Use the breadcrumb, the up button, or the Home button to look somewhere else.";
       wrap.append(el("p", "welcome-empty", message));
     }
@@ -435,11 +509,12 @@
     const tip2 = el("li");
     tip2.append(el("kbd", null, "Enter"), document.createTextNode(" open the focused folder or file"));
     const tip3 = el("li");
-    tip3.append(el("kbd", null, "Raw"), document.createTextNode(" toggle between the rendered page and the Markdown source"));
+    tip3.append(el("kbd", null, "Raw"), document.createTextNode(" toggle between the rendered page and its source"));
     tips.append(tip1, tip2, tip3);
     wrap.append(tips);
 
     els.content.textContent = "";
+    els.content.classList.remove("is-html");
     els.content.append(wrap);
     els.content.scrollTop = 0;
   }
@@ -454,8 +529,8 @@
     }
     if (status === 415) {
       return {
-        title: "Not a Markdown file",
-        desc: "Markdown Viewer can only display Markdown files (.md, .markdown, .mdown).",
+        title: "Can't preview this file",
+        desc: "Markdown Viewer can display Markdown (.md, .markdown, .mdown) and HTML (.html, .htm) files.",
       };
     }
     if (status === 403) {
@@ -503,6 +578,7 @@
     panel.append(retry);
 
     els.content.textContent = "";
+    els.content.classList.remove("is-html");
     els.content.append(panel);
     els.content.scrollTop = 0;
   }
@@ -544,6 +620,7 @@
 
   function renderDocument() {
     els.content.textContent = "";
+    els.content.classList.remove("is-html");
     els.content.removeAttribute("aria-busy");
 
     if (!state.file) {
@@ -552,14 +629,20 @@
     }
 
     const f = state.file;
+    const html = f.kind === "html";
     if (state.rawMode) {
       const pre = el("pre", "raw-view");
       pre.tabIndex = 0;
-      pre.setAttribute("aria-label", "Raw Markdown source of " + f.name);
+      pre.setAttribute("aria-label", (html ? "Raw HTML source of " : "Raw Markdown source of ") + f.name);
       const code = document.createElement("code");
       code.textContent = f.raw;
       pre.append(code);
       els.content.append(pre);
+      return;
+    }
+
+    if (html) {
+      renderHtmlPreview(f);
       return;
     }
 
@@ -581,6 +664,40 @@
     els.content.append(article);
   }
 
+  // HTML files are shown in a sandboxed iframe that fills the reading pane.
+  // The sandbox deliberately has NO allow-same-origin and NO allow-scripts:
+  // the page gets an opaque origin, its scripts and inline event handlers
+  // never run, and it cannot touch the viewer's DOM, storage or cookies.
+  // allow-popups (+ escape) only lets links with target="_blank" open in a
+  // normal new tab. The server's /api/raw route adds `Content-Security-Policy:
+  // sandbox` on HTML responses as defense in depth.
+  const HTML_SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+
+  function renderHtmlPreview(f) {
+    const url = rawUrl(f.path);
+    if (!url) {
+      renderError(new ApiError(403, "This file is outside /home/clawbox."), f.path);
+      return;
+    }
+    const wrap = el("div", "html-preview");
+    const frame = document.createElement("iframe");
+    frame.className = "html-frame";
+    frame.title = "HTML preview: " + f.name;
+    frame.setAttribute("aria-label", "HTML preview of " + f.name);
+    frame.setAttribute("sandbox", HTML_SANDBOX);
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    // A fresh nonce forces the frame (and its subresources) to reload when
+    // the viewer's Refresh button is used; the document's relative URLs are
+    // unaffected because the nonce only lives in the query string.
+    state.frameNonce += 1;
+    let src = url + "?v=" + state.frameNonce;
+    if (state.docHash) src += "#" + state.docHash;
+    frame.src = src;
+    wrap.append(frame);
+    els.content.classList.add("is-html");
+    els.content.append(wrap);
+  }
+
   // -------------------------------------------------------------------------
   // Navigation: open file / show folder
   // -------------------------------------------------------------------------
@@ -589,11 +706,30 @@
     const { push = "push", hash = "", focusContent = false, scrollTop = null } = opts;
     if (typeof filePath !== "string" || !filePath) return false;
     const token = ++state.fileToken;
+    const html = isHtmlPath(filePath);
     beginLoading();
 
     let data;
     try {
-      data = await fetchJson("api/file?path=" + encodeURIComponent(filePath));
+      if (html) {
+        // HTML files are previewed in a sandboxed iframe pointed at the raw
+        // route; fetch the source here to validate the file (404/403/413) and
+        // to feed the Raw toggle.
+        const url = rawUrl(filePath);
+        if (!url) throw new ApiError(403, "This file is outside /home/clawbox.");
+        const source = await fetchText(url);
+        data = {
+          path: filePath,
+          name: baseName(filePath),
+          dir: safeDirname(filePath),
+          kind: "html",
+          html: "",
+          raw: source,
+        };
+      } else {
+        data = await fetchJson("api/file?path=" + encodeURIComponent(filePath));
+        data.kind = "markdown";
+      }
     } catch (err) {
       if (token !== state.fileToken) return false;
       endLoading();
@@ -621,6 +757,7 @@
 
     endLoading();
     state.file = data;
+    state.docHash = String(hash || "").replace(/^#/, "");
     if (newTree) {
       state.dir = newTree.path;
       state.tree = newTree;
@@ -635,7 +772,11 @@
     saveLast();
     if (push) setUrl(push, fileUrl(data.path, hash));
 
-    if (typeof scrollTop === "number") {
+    if (data.kind === "html") {
+      // The iframe manages its own scrolling; any #hash is applied through
+      // the iframe's src.
+      els.content.scrollTop = 0;
+    } else if (typeof scrollTop === "number") {
       els.content.scrollTop = scrollTop;
     } else {
       els.content.scrollTop = 0;
@@ -649,7 +790,7 @@
     }
 
     if (focusContent) {
-      const target = els.content.querySelector(".markdown-body, .raw-view");
+      const target = els.content.querySelector(".markdown-body, .raw-view, .html-frame");
       if (target) target.focus({ preventScroll: true });
     }
     return true;
@@ -690,6 +831,7 @@
       icon.innerHTML = ICON_WARN;
       panel.append(icon, el("h2", "error-title", "Couldn't open folder"), el("p", "error-desc", (err && err.message) || "Something went wrong."));
       els.content.textContent = "";
+      els.content.classList.remove("is-html");
       els.content.append(panel);
       els.list.textContent = "";
       els.list.append(el("li", "list-empty", "Folder unavailable."));
@@ -796,13 +938,24 @@
     const target = a.dataset.mdPath;
     const hash = a.dataset.mdHash || "";
     if (state.file && state.file.path === target) {
+      const isHtml = state.file.kind === "html";
       if (hash) {
         if (state.rawMode) {
           toast("Switch off Raw to jump to a section");
           return;
         }
-        scrollToAnchor(hash);
+        if (isHtml) {
+          // Re-open the preview at the anchor (the iframe is opaque-origin,
+          // so the fragment is passed through its src instead of script).
+          state.docHash = hash;
+          renderDocument();
+        } else {
+          scrollToAnchor(hash);
+        }
         setUrl("push", fileUrl(target, hash));
+      } else if (isHtml) {
+        state.docHash = "";
+        renderDocument();
       } else {
         els.content.scrollTo({ top: 0, behavior: "smooth" });
       }
@@ -818,9 +971,7 @@
   function toggleRaw() {
     if (!state.file) return;
     state.rawMode = !state.rawMode;
-    els.btnRaw.setAttribute("aria-pressed", String(state.rawMode));
-    els.btnRaw.setAttribute("aria-label", rawLabel());
-    els.btnRaw.title = rawLabel();
+    updateTopbar();
     renderDocument();
     els.content.scrollTop = 0;
   }
@@ -878,7 +1029,14 @@
 
     if (qFile) {
       if (state.file && state.file.path === qFile) {
-        if (hash && !state.rawMode) scrollToAnchor(hash);
+        if (hash && !state.rawMode) {
+          if (state.file.kind === "html") {
+            state.docHash = hash;
+            renderDocument();
+          } else {
+            scrollToAnchor(hash);
+          }
+        }
         return;
       }
       const ok = await openFile(qFile, { push: false, hash, focusContent: true });
@@ -969,6 +1127,7 @@
     els.list = document.getElementById("mv-list");
     els.content = document.getElementById("mv-content");
     els.toast = document.getElementById("mv-toast");
+    els.hint = document.getElementById("mv-hint");
   }
 
   function bindEvents() {

@@ -40,6 +40,7 @@ except Exception:  # pragma: no cover - Pygments is optional
     HAVE_PYGMENTS = False
 
 MD_EXTENSIONS = (".md", ".markdown", ".mdown")
+HTML_EXTENSIONS = (".html", ".htm")
 SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):")
 DATA_IMAGE_RE = re.compile(
     r"^data:image/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)"
@@ -167,6 +168,10 @@ def is_markdown_path(path):
     return os.path.splitext(path)[1].lower() in MD_EXTENSIONS
 
 
+def is_html_path(path):
+    return os.path.splitext(path)[1].lower() in HTML_EXTENSIONS
+
+
 class Rewriter:
     """Rewrites relative URLs so they work through the viewer's HTTP API."""
 
@@ -229,7 +234,9 @@ class Rewriter:
         if cand is None:
             # Outside the allowed folder: leave untouched (never served).
             return [("href", u)]
-        if is_markdown_path(cand):
+        # Local Markdown and HTML files open inside the viewer (HTML in the
+        # sandboxed preview); other local files open through api/asset.
+        if is_markdown_path(cand) or is_html_path(cand):
             pairs = [("href", self.file_url(cand, frag)), ("data-md-path", cand)]
             if frag:
                 pairs.append(("data-md-hash", frag))

@@ -4,6 +4,7 @@
 
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { realpath, readdir, stat } from "node:fs/promises";
+import { createServer } from "node:http";
 
 const APP_DIR = import.meta.dir;
 const HOME_DIR = "/home/clawbox";
@@ -16,6 +17,7 @@ const RENDER_SCRIPT = join(APP_DIR, "render.py");
 const MAX_ASSET_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_MD_BYTES = 10 * 1024 * 1024; // 10 MB
 const MD_EXTENSIONS = new Set([".md", ".markdown", ".mdown"]);
+const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -87,6 +89,27 @@ const ASSET_TYPES = {
 // Types that can execute script when navigated to directly get a sandbox CSP.
 const SANDBOX_CSP_TYPES = new Set(["image/svg+xml", "application/xml", "text/xml"]);
 
+// Content types for the /api/raw/ file route. Unlike /api/asset (which serves
+// HTML/CSS/JS as plain text), this route serves them with their real web types
+// so a sandboxed HTML preview can load its own stylesheets, scripts-as-data,
+// images and fonts. Safety comes from the sandbox, never from guessing here.
+const RAW_TYPES = {
+  ...ASSET_TYPES,
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".eot": "application/vnd.ms-fontobject",
+  ".wasm": "application/wasm",
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -99,6 +122,10 @@ function isInside(target, root) {
 
 function isMarkdownName(name) {
   return MD_EXTENSIONS.has(extname(name).toLowerCase());
+}
+
+function isHtmlName(name) {
+  return HTML_EXTENSIONS.has(extname(name).toLowerCase());
 }
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -248,8 +275,11 @@ async function handleTree(url) {
         if (s.isDirectory()) {
           return { name: d.name, path: full, type: "dir" };
         }
+        if (s.isFile() && isHtmlName(d.name)) {
+          return { name: d.name, path: full, type: "file", kind: "html" };
+        }
         if (s.isFile() && isMarkdownName(d.name)) {
-          return { name: d.name, path: full, type: "file" };
+          return { name: d.name, path: full, type: "file", kind: "markdown" };
         }
         return null;
       }),
@@ -382,6 +412,90 @@ async function handleAsset(url) {
   return new Response(Bun.file(filePath), { status: 200, headers });
 }
 
+/**
+ * GET/HEAD /api/raw/<path relative to /home/clawbox>
+ *
+ * Serves a file by URL path segments so a previewed HTML document can load
+ * its relative stylesheets, images, fonts and links from the same route.
+ * Security:
+ *   - every segment is validated; ".." is rejected outright with 403
+ *   - the realpath of the target must stay inside /home/clawbox (symlink
+ *     escapes are 403)
+ *   - text/html and XML/SVG responses carry `Content-Security-Policy: sandbox`
+ *     (opaque origin, no scripts, no forms, no top navigation) so the
+ *     document stays inert even if opened directly instead of in the iframe
+ *   - 20 MB cap, X-Content-Type-Options: nosniff
+ */
+async function handleRaw(req, pathname) {
+  const rel = pathname.slice("/api/raw".length).replace(/^\/+/, "");
+  if (!rel) return jsonError(400, "Missing file path.");
+  if (rel.includes("\0")) return jsonError(400, "Invalid path.");
+
+  const segments = rel.split("/");
+  if (segments.includes("..")) {
+    return jsonError(403, "Access denied: '..' is not allowed in a raw file path.");
+  }
+  const clean = segments.filter((s) => s !== "" && s !== ".");
+  if (!clean.length) return jsonError(404, "File not found.");
+
+  // Resolve the validated segments under /home/clawbox. Because ".." was
+  // rejected above this cannot leave the home folder, but check anyway.
+  const candidate = resolve(HOME_REAL, ...clean);
+  if (!isInside(candidate, HOME_REAL)) {
+    return jsonError(403, "Access denied: path is outside /home/clawbox.");
+  }
+
+  let real;
+  try {
+    real = await realpath(candidate);
+  } catch (err) {
+    const code = err && err.code;
+    if (code === "EACCES" || code === "EPERM") return jsonError(403, "Access denied.");
+    return jsonError(404, "File not found.");
+  }
+  if (!isInside(real, HOME_REAL)) {
+    return jsonError(403, "Access denied: file resolves outside /home/clawbox.");
+  }
+
+  let st;
+  try {
+    st = await stat(real);
+  } catch {
+    return jsonError(404, "File not found.");
+  }
+  if (!st.isFile()) return jsonError(404, "File not found.");
+  if (st.size > MAX_ASSET_BYTES) {
+    return jsonError(413, "File is too large (limit 20 MB).");
+  }
+
+  const ext = extname(real).toLowerCase();
+  const type = RAW_TYPES[ext] || "application/octet-stream";
+  const headers = {
+    "Content-Type": type,
+    "Content-Length": String(st.size),
+    // Always revalidate so the Refresh button picks up edited files.
+    "Cache-Control": "no-cache",
+    ...SECURITY_HEADERS,
+  };
+  // Defense in depth: HTML (and SVG/XML) are sandboxed at the HTTP level too,
+  // with no allow-scripts / allow-same-origin tokens.
+  if (type.startsWith("text/html") || SANDBOX_CSP_TYPES.has(type)) {
+    headers["Content-Security-Policy"] = "sandbox";
+  }
+  // A sandboxed document has an opaque origin, so its @font-face requests
+  // arrive as cross-origin fetches with "Origin: null". Grant CORS for those
+  // only (never for scripts or plain reads) so relative fonts load.
+  if (req.headers.get("origin") === "null" && req.headers.get("sec-fetch-dest") === "font") {
+    headers["Access-Control-Allow-Origin"] = "null";
+    headers["Vary"] = "Origin";
+  }
+
+  if (req.method === "HEAD") {
+    return new Response(null, { status: 200, headers });
+  }
+  return new Response(Bun.file(real), { status: 200, headers });
+}
+
 // ---------------------------------------------------------------------------
 // Static files
 // ---------------------------------------------------------------------------
@@ -403,11 +517,40 @@ async function serveStatic(fileName, contentType) {
 // Router
 // ---------------------------------------------------------------------------
 
+/**
+ * Path portion of the request target as the client sent it, WITHOUT the
+ * dot-segment normalization that `new URL()` (and Bun.serve) perform. The
+ * /api/raw route needs this so that a literal "/api/raw/../../etc/hostname"
+ * is recognized and rejected instead of being silently collapsed into
+ * "/etc/hostname".
+ */
+function rawPathnameOf(rawUrl) {
+  let p = String(rawUrl || "/");
+  const scheme = p.indexOf("://");
+  if (scheme !== -1) {
+    const slash = p.indexOf("/", scheme + 3);
+    p = slash === -1 ? "/" : p.slice(slash);
+  }
+  const q = p.indexOf("?");
+  if (q !== -1) p = p.slice(0, q);
+  const h = p.indexOf("#");
+  if (h !== -1) p = p.slice(0, h);
+  return p || "/";
+}
+
 async function route(req) {
-  const url = new URL(req.url);
+  const url = req.url;
   let pathname;
   try {
     pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return jsonError(400, "Malformed URL.");
+  }
+
+  // Un-normalized, decoded request path (keeps ".." segments visible).
+  let rawDecoded;
+  try {
+    rawDecoded = decodeURIComponent(rawPathnameOf(req.rawUrl));
   } catch {
     return jsonError(400, "Malformed URL.");
   }
@@ -423,6 +566,15 @@ async function route(req) {
   }
   pathname = pathname.replace(/^\/apps\/[^/]+(?=\/)/, "");
   if (pathname === "") pathname = "/";
+
+  // The raw-file route matches on the un-normalized path so that traversal
+  // attempts such as /api/raw/../../etc/hostname reach handleRaw and get a
+  // 403 instead of being normalized away by the URL parser.
+  const rawPath = rawDecoded.replace(/^\/apps\/[^/]+(?=\/)/, "") || "/";
+  if (rawPath === "/api/raw" || rawPath.startsWith("/api/raw/")) {
+    if (!isReadMethod(req)) return methodNotAllowed();
+    return handleRaw(req, rawPath);
+  }
 
   if (pathname.startsWith("/api/")) {
     if (!isReadMethod(req)) return methodNotAllowed();
@@ -447,24 +599,87 @@ async function route(req) {
   return jsonError(404, "Not found.");
 }
 
-const server = Bun.serve({
-  port: PORT,
-  hostname: HOST,
-  // Rendering very large documents in Python can take longer than Bun's
-  // 10-second default request timeout.
-  idleTimeout: 120,
-  async fetch(req) {
+// ---------------------------------------------------------------------------
+// HTTP bridge
+// ---------------------------------------------------------------------------
+//
+// The app is served through node:http (Bun's built-in implementation) rather
+// than Bun.serve because node:http hands us the request target exactly as the
+// client sent it, dot segments included — Bun.serve normalizes "/api/raw/../"
+// before the handler runs, which would hide traversal attempts from handleRaw.
+
+function makeReq(rawReq) {
+  const rawUrl = typeof rawReq.url === "string" && rawReq.url ? rawReq.url : "/";
+  let url;
+  try {
+    url = new URL(rawUrl, "http://localhost");
+  } catch {
+    url = new URL("http://localhost/");
+  }
+  const headers = rawReq.headers || {};
+  return {
+    method: String(rawReq.method || "GET").toUpperCase(),
+    rawUrl,
+    url,
+    headers: {
+      get(name) {
+        const v = headers[String(name).toLowerCase()];
+        if (v === undefined) return null;
+        return Array.isArray(v) ? v.join(", ") : String(v);
+      },
+    },
+  };
+}
+
+async function sendResponse(rawReq, res, response) {
+  const method = String(rawReq.method || "GET").toUpperCase();
+  res.statusCode = response.status;
+  for (const [name, value] of response.headers) res.setHeader(name, value);
+  const body = response.body ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
+  const noBody = response.status === 204 || response.status === 304;
+  if (!noBody && !response.headers.has("Content-Length")) {
+    res.setHeader("Content-Length", String(body.length));
+  }
+  if (method === "HEAD" || noBody) res.end();
+  else res.end(body);
+}
+
+const server = createServer(async (rawReq, res) => {
+  let response;
+  try {
+    response = await route(makeReq(rawReq));
+  } catch (err) {
+    console.error("[markdown-viewer] unhandled error:", err);
+    response = jsonError(500, "Internal server error.");
+  }
+  try {
+    await sendResponse(rawReq, res, response);
+  } catch (err) {
+    console.error("[markdown-viewer] failed to send response:", err);
     try {
-      return await route(req);
-    } catch (err) {
-      console.error("[markdown-viewer] unhandled error:", err);
-      return jsonError(500, "Internal server error.");
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end('{"error":"Internal server error."}');
+      } else {
+        res.end();
+      }
+    } catch {
+      /* connection already gone */
     }
-  },
-  error(err) {
-    console.error("[markdown-viewer] server error:", err);
-    return jsonError(500, "Internal server error.");
-  },
+  }
 });
 
-console.log(`Markdown Viewer listening on http://${HOST}:${server.port} (home: ${HOME_REAL})`);
+server.on("clientError", (err, socket) => {
+  if (socket && socket.writable) {
+    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  }
+});
+server.on("error", (err) => {
+  console.error("[markdown-viewer] server error:", err);
+  process.exitCode = 1;
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`Markdown Viewer listening on http://${HOST}:${PORT} (home: ${HOME_REAL})`);
+});

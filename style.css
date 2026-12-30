@@ -197,6 +197,32 @@ body {
   flex: 0 0 auto;
 }
 
+/* Shown in the toolbar while an HTML file is previewed */
+.preview-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(212, 167, 44, 0.45);
+  border-radius: 999px;
+  background: #fff8c5;
+  color: #7d4e00;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.preview-hint[hidden] {
+  display: none;
+}
+
+.preview-hint svg {
+  flex: 0 0 auto;
+  color: #9a6700;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -486,6 +512,15 @@ a.entry:focus-visible {
   color: #2f81f7;
 }
 
+/* HTML files get a purple </> badge so they stand out from Markdown files */
+.entry-html .entry-icon {
+  color: #8250df;
+}
+
+.entry-html:not(.selected) .entry-icon {
+  opacity: 0.95;
+}
+
 .entry-name {
   min-width: 0;
   overflow: hidden;
@@ -580,6 +615,34 @@ a.entry.selected .entry-icon {
 
 .raw-view:focus-visible {
   outline: none;
+}
+
+/* HTML preview: a sandboxed iframe that fills the pane and scrolls itself */
+
+.content.is-html {
+  display: flex;
+  overflow: hidden;
+}
+
+.html-preview {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.html-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  outline: none;
+}
+
+.html-frame:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* Welcome panel */
@@ -704,6 +767,22 @@ a.entry.selected .entry-icon {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.welcome-file-tag {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fbefff;
+  color: #8250df;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.welcome-file-html .welcome-file-icon {
+  color: #8250df;
 }
 
 .welcome-empty {
