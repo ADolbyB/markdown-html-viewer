@@ -1,0 +1,164 @@
+# Markdown Viewer
+
+A ClawBox desktop app for browsing folders and reading Markdown files rendered GitHub-style — a graphical replacement for the `readme-preview` command-line script.
+
+![Markdown Viewer icon](favicon.png)
+
+## Features
+
+- **File browser sidebar** — starts at `/home/clawbox`, lists folders and Markdown files (`*.md`, `*.markdown`, `*.mdown`), folders first in alphabetical order. Dotfiles, dot-folders and `node_modules` are hidden.
+- **Navigation** — click folders to open them, use the breadcrumb trail, the **Up** button, or the **Home** button to move around. The selected file is highlighted.
+- **GitHub-style rendering** — headings with borders and anchor ids, tables (GFM), blockquotes, fenced code blocks with syntax highlighting, images, horizontal rules, links, strikethrough, and task lists (`- [ ]` / `- [x]` checkboxes).
+- **Relative links and images** — relative image sources and local links are rewritten through `api/asset`, so documents render with their pictures wherever they live. Links to local Markdown files open inside the viewer (including `#fragment` anchors); external `http(s)` links open in a new tab.
+- **Smart start state** — opening a folder that contains a `README.md` shows it automatically; otherwise a welcome panel appears with quick links to the Markdown files in the folder. The last opened file and folder are remembered in `localStorage`.
+- **Top bar** — app name, current file path, **Refresh**, **Raw** toggle (view the Markdown source), and **Copy path**.
+- **Polished and accessible** — keyboard-usable file list (arrow keys, Home/End, Enter), ARIA labels, skip link, focus management, visible focus rings, responsive layout for narrow windows, and reduced-motion support.
+- **Works behind the ClawBox proxy** — every URL is built relative to the current location, so the app works at `/` and under `/apps/markdown-viewer/` without hardcoded origins, ports or absolute URLs.
+
+## Running
+
+```bash
+cd ~/Projects/markdown-viewer && bun run start
+```
+
+The server listens on port `4242` (`PORT` and `HOST` environment variables can override this). Open `http://127.0.0.1:4242/` — or let ClawBox start it from the desktop.
+
+### Requirements
+
+- [Bun](https://bun.sh) (tested with 1.4.4) — no npm dependencies; only Bun built-ins are used.
+- Python 3 with:
+  - `markdown-it-py` (tested with 4.3.0) — CommonMark + GFM tables/strikethrough
+  - `Pygments` (tested with 2.21) — optional; code blocks render unhighlighted if missing
+
+If the Python renderer is unavailable, the server falls back to showing the escaped Markdown source.
+
+## Desktop registration via ClawBox
+
+This folder is a ClawBox server app. `clawbox.json` declares it:
+
+```json
+{
+  "name": "Markdown Viewer",
+  "description": "Browse folders and read Markdown files rendered GitHub-style",
+  "kind": "server",
+  "port": 4242,
+  "start": "bun run start"
+}
+```
+
+When Markdown Viewer is registered in ClawBox, ClawBox lists it on the desktop, starts it with `bun run start`, and proxies it at `/apps/markdown-viewer/`. The server tolerates the proxy either stripping or keeping the `/apps/<folder>` prefix: it redirects `/apps/<folder>` (without trailing slash) to `/apps/<folder>/` and strips the prefix before routing.
+
+## API routes
+
+All routes are `GET` (or `HEAD`); other methods return `405`. Errors are JSON: `{"error": "message"}`. Paths must be absolute and inside `/home/clawbox`; anything outside (including `..` traversal and symlinks that resolve outside) is rejected with `403`.
+
+### `GET api/tree?path=<absolute path>`
+
+Lists a folder. `path` defaults to `/home/clawbox` when omitted.
+
+```json
+{
+  "path": "/home/clawbox/Documents",
+  "parent": "/home/clawbox",
+  "entries": [
+    { "name": "research", "path": "/home/clawbox/Documents/research", "type": "dir" },
+    { "name": "Travel-Packing-List.md", "path": "/home/clawbox/Documents/Travel-Packing-List.md", "type": "file" }
+  ]
+}
+```
+
+- Entries are folders (`type: "dir"`) and Markdown files (`type: "file"`), folders first, then sorted alphabetically. Dotfiles and `node_modules` are omitted.
+- `parent` is `null` at `/home/clawbox`.
+- `400` missing/relative/invalid path or path is not a folder · `403` outside `/home/clawbox` · `404` not found.
+
+### `GET api/file?path=<absolute path>`
+
+Renders a Markdown file server-side.
+
+```json
+{
+  "path": "/home/clawbox/Documents/Travel-Packing-List.md",
+  "name": "Travel-Packing-List.md",
+  "dir": "/home/clawbox/Documents",
+  "html": "<h1 id=\"travel-packing-list\">Travel Packing List</h1>…",
+  "raw": "# Travel Packing List\n…"
+}
+```
+
+- `404` not found · `415` not a Markdown file (extensions `.md`, `.markdown`, `.mdown`) · `413` larger than 10 MB · `403` outside `/home/clawbox`.
+
+### `GET api/asset?path=<absolute path>`
+
+Streams the raw bytes of any file inside `/home/clawbox` — used for images and for links to non-Markdown files.
+
+- `Content-Type` is set from the extension: images (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `ico`, `avif`, `bmp`), documents (`pdf`, `txt`, `json`, `csv`, `xml`, `yaml`, `doc`/`docx`, `xls`/`xlsx`, `ppt`/`pptx`, `odt`, `ods`, `rtf`, …), archives and media. HTML, CSS, JS, Python and shell files are served as `text/plain` so they cannot execute.
+- `404` not found or not a file · `413` larger than 20 MB · `403` outside `/home/clawbox`.
+
+## Security scope
+
+- **Filesystem scope:** every API path is resolved against `/home/clawbox` and canonicalized with `realpath`. Both the logical path and the real target must stay inside `/home/clawbox`; anything else returns `403`. Symlinked entries that point outside `/home/clawbox` are omitted from folder listings and rejected when requested.
+- **Markdown rendering:** files are rendered by `render.py` (invoked directly as `python3 render.py --home … --dir …` with an argument array — no shell is involved; the document text is passed on stdin). Raw HTML in Markdown is filtered through an allowlist sanitizer: `<script>`, `<style>`, `<iframe>`, `<object>`, `<svg>`, `<form>`, event-handler attributes and `javascript:`/`data:`/`file:` URLs are removed and text is re-escaped.
+- **Assets:** files are served with `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`; SVG/XML assets additionally get a sandboxing `Content-Security-Policy`. The asset endpoint is capped at 20 MB, Markdown files at 10 MB.
+- **Static files:** only `index.html`, `style.css`, `app.js`, `favicon.png` and `favicon.ico` are served; `server.js`, `render.py`, `clawbox.json` and `package.json` return `404`.
+- **No secrets, no telemetry:** the app only reads files under `/home/clawbox` and stores the last file/folder in the browser's `localStorage`; nothing leaves the machine.
+
+## Keyboard shortcuts
+
+| Where | Keys | Action |
+| --- | --- | --- |
+| File list | `ArrowDown` / `ArrowUp` | Move to next / previous entry |
+| File list | `Home` / `End` | First / last entry |
+| File list | `Enter` | Open folder or file |
+| File list | `ArrowRight` | Open highlighted folder |
+| File list | `ArrowLeft` | Go up to the parent folder |
+| Anywhere | `Tab` / `Shift+Tab` | Move through the top bar and sidebar |
+
+## Project structure
+
+```
+markdown-viewer/
+├── server.js      Bun HTTP server: static UI + JSON API + path security
+├── render.py      Markdown → sanitized GitHub-style HTML (markdown-it-py, Pygments)
+├── index.html     App shell (top bar, sidebar, content pane)
+├── style.css      GitHub-style document CSS + app layout
+├── app.js         Frontend: file browser, routing, Raw mode, copy path, errors
+├── favicon.png    MD glyph icon (also favicon.ico)
+├── clawbox.json   ClawBox server app manifest
+├── package.json   start script: bun server.js
+└── README.md      This file
+```
+
+## URL scheme
+
+- `/` — home folder (or restores the last opened file from `localStorage`)
+- `?dir=<absolute folder>` — open a folder; shows its `README.md` if present
+- `?file=<absolute path>#anchor` — open a file, optionally scrolled to a heading
+
+The browser history is updated as you navigate, so Back/Forward work as expected.
+
+## Quick test
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4242/
+curl -s 'http://127.0.0.1:4242/api/tree?path=/home/clawbox'
+curl -s 'http://127.0.0.1:4242/api/file?path=/home/clawbox/Documents/Travel-Packing-List.md'
+curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:4242/api/tree?path=/etc'   # → 403
+```
+
+---
+
+## About this document
+
+This README is itself rendered by Markdown Viewer:
+
+- [x] Headings, lists and checkboxes
+- [x] Tables and fenced code
+- [x] Relative images ([icon](favicon.png))
+
+| Route | Purpose |
+| --- | --- |
+| `api/tree` | Browse folders |
+| `api/file` | Render Markdown |
+| `api/asset` | Images and local files |
+
+> Stop the server with `Ctrl+C`, or let ClawBox manage it once registered.

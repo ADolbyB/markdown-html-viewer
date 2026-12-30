@@ -1,0 +1,1 @@
+{"name":"Markdown Viewer","description":"Browse folders and read Markdown files rendered GitHub-style","kind":"server","port":4242,"start":"bun run start"}
