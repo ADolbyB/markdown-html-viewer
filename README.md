@@ -32,7 +32,7 @@ A ClawBox desktop app for browsing folders and reading Markdown files rendered G
 - **Smart start state** — opening a folder that contains a `README.md` shows it automatically; otherwise a welcome panel appears with quick links to the Markdown and HTML files in the folder. The last opened file and folder are remembered in `localStorage`.
 - **Top bar** — app name, current file path, preview hint, **Refresh**, **Raw** toggle (view the Markdown or HTML source), and **Copy path**.
 - **Polished and accessible** — keyboard-usable file list (arrow keys, Home/End, Enter), ARIA labels, skip link, focus management, visible focus rings, responsive layout for narrow windows, and reduced-motion support.
-- **Works behind the ClawBox proxy** — every URL is built relative to the current location, so the app works at `/` and under `/apps/markdown-viewer/` without hardcoded origins, ports or absolute URLs.
+- **Works behind the ClawBox proxy** — every URL is built relative to the current location, so the app works at `/` and under `/apps/markdown-html-viewer/` without hardcoded origins, ports or absolute URLs.
 
 ### Supported extensions
 
@@ -43,7 +43,26 @@ A ClawBox desktop app for browsing folders and reading Markdown files rendered G
 
 Everything else inside `/home/clawbox` stays hidden from the browser; Markdown documents can still link to other local files, which open through `api/asset`.
 
-## Running
+## Installation
+
+### Manual installation
+
+Requirements: [git](https://git-scm.com/), [Bun](https://bun.sh) 1.4 or newer, and Python 3 with `markdown-it-py` and `Pygments` (see [Requirements](#requirements) below).
+
+```bash
+git clone https://github.com/ADolbyB/markdown-html-viewer.git
+cd markdown-html-viewer
+python3 -m pip install --user markdown-it-py pygments   # or install into a venv
+bun run start
+```
+
+There are no npm packages to install — the server uses Bun built-ins only. Open <http://127.0.0.1:4242/> once it prints `Markdown & HTML Viewer listening on http://0.0.0.0:4242`.
+
+Environment variables: `PORT` (default `4242`), `HOST` (default `0.0.0.0`) and `PYTHON` (default `python3`). The file browser is rooted at `/home/clawbox`, the ClawBox home layout this app was built for; on a machine without that folder, the sidebar starts empty.
+
+To stop it, press `Ctrl+C`.
+
+### Running from the project folder
 
 ```bash
 cd ~/Projects/markdown-html-viewer && bun run start
@@ -74,7 +93,7 @@ This folder is a ClawBox server app. `clawbox.json` declares it:
 }
 ```
 
-When Markdown & HTML Viewer is registered in ClawBox, ClawBox lists it on the desktop, starts it with `bun run start`, and proxies it at `/apps/markdown-viewer/`. The server tolerates the proxy either stripping or keeping the `/apps/<folder>` prefix: it redirects `/apps/<folder>` (without trailing slash) to `/apps/<folder>/` and strips the prefix before routing.
+When Markdown & HTML Viewer is registered in ClawBox, ClawBox lists it on the desktop, starts it with `bun run start`, and proxies it at `/apps/markdown-html-viewer/`. The server tolerates the proxy either stripping or keeping the `/apps/<folder>` prefix: it redirects `/apps/<folder>` (without trailing slash) to `/apps/<folder>/` and strips the prefix before routing.
 
 ## API routes
 
