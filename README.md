@@ -1,10 +1,10 @@
+<p align="center">
+  <img src="favicon.png" alt="Markdown &amp; HTML Viewer desktop icon" width="128" height="128">
+</p>
+
 # Markdown & HTML Viewer
 
 A ClawBox desktop app for browsing folders and reading Markdown files rendered GitHub-style, with a locked-down preview for local HTML pages — a graphical replacement for the `readme-preview` command-line script.
-
-<p align="center">
-  <img src="favicon.png" alt="Markdown &amp; HTML Viewer icon" width="128" height="128">
-</p>
 
 ## Screenshots
 
